@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lista de Tarefas</title>
+  <style>
+    /* ===== ESTILO (CSS): define a aparência da página ===== */
+    body { font-family: Arial, sans-serif; background: #f2f4f3; margin: 0; padding: 20px; color: #222; }
+    .container { max-width: 600px; margin: 0 auto; }
+    h1 { margin-top: 0; }
+    .caixa { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    label { display: block; margin-top: 10px; font-size: 14px; color: #555; }
+    input, textarea, select { width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #ccc; border-radius: 4px; font-size: 15px; box-sizing: border-box; }
+    button { padding: 8px 14px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; font-size: 14px; margin-top: 12px; margin-right: 6px; }
+    button.principal { background: #1f6f5c; color: #fff; border-color: #1f6f5c; }
+    button.excluir { color: #b3382c; }
+    .erro { color: #b3382c; font-size: 14px; margin: 10px 0 0; }
+    .tarefa { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .tarefa.concluida .titulo { text-decoration: line-through; color: #888; }
+    .tarefa p { margin: 4px 0; color: #555; }
+    .tarefa small { color: #777; }
+    .vazio { color: #777; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Lista de Tarefas</h1>
+
+    <!-- ===== FORMULÁRIO (HTML): onde o usuário digita a tarefa ===== -->
+    <div class="caixa">
+      <h2 id="tituloFormulario">Nova tarefa</h2>
+
+      <label for="titulo">Título (obrigatório)</label>
+      <input type="text" id="titulo" maxlength="100">
+
+      <label for="descricao">Descrição</label>
+      <textarea id="descricao" rows="3"></textarea>
+
+      <label for="data">Data prevista</label>
+      <input type="date" id="data">
+
+      <label for="status">Status</label>
+      <select id="status">
+        <option value="Pendente">Pendente</option>
+        <option value="Concluída">Concluída</option>
+      </select>
+
+      <p class="erro" id="erro"></p>
+
+      <button class="principal" id="botaoSalvar">Adicionar tarefa</button>
+      <button id="botaoCancelar" style="display:none">Cancelar edição</button>
+    </div>
+
+    <!-- ===== PESQUISA ===== -->
+    <input type="search" id="pesquisa" placeholder="Pesquisar tarefas...">
+    <br><br>
+
+    <!-- ===== LISTA: o JavaScript preenche esta área ===== -->
+    <div id="lista"></div>
+  </div>
+
+  <script>
+    // ===== LÓGICA (JavaScript): faz a página funcionar =====
+
+    // Guarda todas as tarefas. Ao abrir a página, carrega o que foi salvo antes no navegador.
+    let tarefas = JSON.parse(localStorage.getItem('tarefas')) || [];
+
+    // Guarda o id da tarefa que está sendo editada (null = nenhuma, estamos criando uma nova)
+    let idEditando = null;
+
+    // Pega os elementos da página para podermos usar no código
+    const campoTitulo = document.getElementById('titulo');
+    const campoDescricao = document.getElementById('descricao');
+    const campoData = document.getElementById('data');
+    const campoStatus = document.getElementById('status');
+    const campoPesquisa = document.getElementById('pesquisa');
+    const mensagemErro = document.getElementById('erro');
+    const botaoSalvar = document.getElementById('botaoSalvar');
+    const botaoCancelar = document.getElementById('botaoCancelar');
+    const lista = document.getElementById('lista');
+
+    // Salva as tarefas no navegador (para não perder ao recarregar a página)
+    function salvarNoNavegador() {
+      localStorage.setItem('tarefas', JSON.stringify(tarefas));
+    }
+
+    // Verifica se a data é válida (vazia é permitida, mas se preenchida precisa existir de verdade)
+    function dataValida(texto) {
+      if (texto === '') return true;
+      const data = new Date(texto + 'T00:00:00');
+      return !isNaN(data.getTime());
+    }
+
+    // Transforma 2026-12-25 em 25/12/2026
+    function formatarData(texto) {
+      if (!texto) return 'Sem data';
+      const [ano, mes, dia] = texto.split('-');
+      return dia + '/' + mes + '/' + ano;
+    }
+
+    // ADICIONAR ou EDITAR: roda quando clica no botão principal
+    function salvarTarefa() {
+      const titulo = campoTitulo.value.trim();
+
+      // Validações pedidas no teste
+      if (titulo === '') {
+        mensagemErro.textContent = 'O título é obrigatório.';
+        return;
+      }
+      if (!dataValida(campoData.value)) {
+        mensagemErro.textContent = 'A data prevista é inválida.';
+        return;
+      }
+      mensagemErro.textContent = '';
+
+      if (idEditando === null) {
+        // Adicionar tarefa nova
+        tarefas.push({
+          id: Date.now(), // número único baseado na hora atual
+          titulo: titulo,
+          descricao: campoDescricao.value.trim(),
+          data: campoData.value,
+          status: campoStatus.value
+        });
+      } else {
+        // Editar tarefa existente: procura pelo id e atualiza os dados
+        const tarefa = tarefas.find(function (t) { return t.id === idEditando; });
+        tarefa.titulo = titulo;
+        tarefa.descricao = campoDescricao.value.trim();
+        tarefa.data = campoData.value;
+        tarefa.status = campoStatus.value;
+      }
+
+      salvarNoNavegador();
+      limparFormulario();
+      mostrarTarefas();
+    }
+
+    // Prepara o formulário para editar uma tarefa
+    function editarTarefa(id) {
+      const tarefa = tarefas.find(function (t) { return t.id === id; });
+      idEditando = id;
+      campoTitulo.value = tarefa.titulo;
+      campoDescricao.value = tarefa.descricao;
+      campoData.value = tarefa.data;
+      campoStatus.value = tarefa.status;
+      document.getElementById('tituloFormulario').textContent = 'Editar tarefa';
+      botaoSalvar.textContent = 'Salvar alterações';
+      botaoCancelar.style.display = 'inline-block';
+      window.scrollTo(0, 0);
+    }
+
+    // Guarda o id da tarefa que está aguardando confirmação de exclusão
+    let idParaExcluir = null;
+
+    // EXCLUIR: no primeiro clique pede confirmação; no segundo clique remove a tarefa
+    function excluirTarefa(id) {
+      if (idParaExcluir !== id) {
+        idParaExcluir = id;
+        mostrarTarefas();
+        return;
+      }
+      idParaExcluir = null;
+      tarefas = tarefas.filter(function (t) { return t.id !== id; });
+      salvarNoNavegador();
+      if (idEditando === id) limparFormulario();
+      mostrarTarefas();
+    }
+
+    // Volta o formulário ao estado inicial (modo "nova tarefa")
+    function limparFormulario() {
+      idEditando = null;
+      campoTitulo.value = '';
+      campoDescricao.value = '';
+      campoData.value = '';
+      campoStatus.value = 'Pendente';
+      mensagemErro.textContent = '';
+      document.getElementById('tituloFormulario').textContent = 'Nova tarefa';
+      botaoSalvar.textContent = 'Adicionar tarefa';
+      botaoCancelar.style.display = 'none';
+    }
+
+    // LISTAR + PESQUISAR: desenha as tarefas na tela
+    function mostrarTarefas() {
+      const busca = campoPesquisa.value.toLowerCase();
+
+      // Mantém só as tarefas cujo título ou descrição contém o texto pesquisado
+      const filtradas = tarefas.filter(function (t) {
+        return t.titulo.toLowerCase().includes(busca) || t.descricao.toLowerCase().includes(busca);
+      });
+
+      lista.innerHTML = '';
+
+      if (filtradas.length === 0) {
+        const aviso = document.createElement('p');
+        aviso.className = 'vazio';
+        aviso.textContent = busca ? 'Nenhuma tarefa encontrada.' : 'Nenhuma tarefa ainda. Adicione a primeira acima.';
+        lista.appendChild(aviso);
+        return;
+      }
+
+      filtradas.forEach(function (t) {
+        const cartao = document.createElement('div');
+        cartao.className = 'tarefa' + (t.status === 'Concluída' ? ' concluida' : '');
+
+        const titulo = document.createElement('strong');
+        titulo.className = 'titulo';
+        titulo.textContent = t.titulo;
+        cartao.appendChild(titulo);
+
+        if (t.descricao) {
+          const desc = document.createElement('p');
+          desc.textContent = t.descricao;
+          cartao.appendChild(desc);
+        }
+
+        const info = document.createElement('small');
+        info.textContent = formatarData(t.data) + ' • ' + t.status;
+        cartao.appendChild(info);
+
+        const botoes = document.createElement('div');
+
+        const botaoEditar = document.createElement('button');
+        botaoEditar.textContent = 'Editar';
+        botaoEditar.onclick = function () { editarTarefa(t.id); };
+
+        const botaoExcluir = document.createElement('button');
+        botaoExcluir.textContent = idParaExcluir === t.id ? 'Confirmar exclusão' : 'Excluir';
+        botaoExcluir.className = 'excluir';
+        botaoExcluir.onclick = function () { excluirTarefa(t.id); };
+
+        botoes.appendChild(botaoEditar);
+        botoes.appendChild(botaoExcluir);
+
+        // Se está aguardando confirmação, mostra também um botão para desistir
+        if (idParaExcluir === t.id) {
+          const botaoDesistir = document.createElement('button');
+          botaoDesistir.textContent = 'Cancelar';
+          botaoDesistir.onclick = function () { idParaExcluir = null; mostrarTarefas(); };
+          botoes.appendChild(botaoDesistir);
+        }
+        cartao.appendChild(botoes);
+
+        lista.appendChild(cartao);
+      });
+    }
+
+    // Liga os botões e a pesquisa às funções acima
+    botaoSalvar.onclick = salvarTarefa;
+    botaoCancelar.onclick = limparFormulario;
+    campoPesquisa.oninput = mostrarTarefas;
+
+    // Mostra as tarefas assim que a página abre
+    mostrarTarefas();
+  </script>
+</body>
+</html>
